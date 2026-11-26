@@ -1,0 +1,72 @@
+# reelify — plan
+
+Turn a phone photo + a 4-bar cut of a techno track into a seamlessly looping Instagram Reel
+that shows off the record. Uploading stays manual: the tool produces `reel.mp4` + `caption.txt`.
+
+## Decisions
+
+| # | Topic | Decision |
+|---|-------|----------|
+| 1 | Purpose | Content creation, not uploading. Template: photo + track snippet + text. |
+| 2 | Audio cut | User supplies the downbeat timestamp; tool cuts exactly 16 beats (4 bars of 4/4) from there. Decimal BPM allowed. |
+| 3 | Length | One 4-bar pass = the whole Reel. `16 × 60 / bpm` s (140 BPM → 6.857 s). |
+| 4 | Framing | 1080×1920. Photo (OnePlus 12, 3:4 portrait) un-cropped over a blurred, darkened copy of itself. No title area. |
+| 5 | Text | On screen **and** in `caption.txt` (pasted into the IG caption so it is searchable). |
+| 6 | Input | One folder per post with `photo.jpg` + `post.yaml`. Values in `post.yaml` override audio tags. |
+| 6b | Metadata | Artist / title / album / year from the file tags via `ffprobe` (track artist preferred over album artist). Label is a `post.yaml` field (falls back to label/publisher tags). Missing artist/title fails loudly. |
+| 7 | On-screen text | **ARTIST** / Track / `Album · Label · Year` / `#tags`, below the photo, clear of IG's bottom UI and right-hand buttons. Photo shrinks and sits high to make room. |
+| 8 | Stack | Python 3 + Pillow (frames, text) + ffmpeg/ffprobe (audio cut, encode), run with `uv`. Light typing, tests for duration math, timestamp parsing, tag fallback only. |
+| 9 | Type | JetBrains Mono (Bold artist, Regular rest), white, secondary lines ~60 % opacity. Configurable in `template.yaml`. |
+| 10 | Motion | `drift` (slow zoom that returns to start) and `progress` (bar filling across 16 beats) — render both, pick a default after viewing. `none` also supported. |
+| 11 | Workflow | `reelify <post-folder | posts-folder>`; batch skips up-to-date folders, `--force` re-renders. Audio is a path to the library on an external drive. |
+
+## Seamless-loop details
+
+- Audio decoded, resampled to 48 kHz, cut with `atrim` by **sample index** — not by timestamp.
+- 3 ms fade in/out so the replay seam cannot click.
+- Video frame rate is set to `frames / exact_audio_duration` (≈30 fps, rational), so video and
+  audio lengths match exactly; IG's own replay hitch is outside our control.
+- Motion is periodic over the loop: frame N would equal frame 0, so it is never rendered.
+- AAC in MP4 with edit list (ffmpeg default) so encoder priming does not add leading silence.
+
+## Folder layout
+
+```
+posts/
+  template.yaml                     ← optional, overrides look for all posts
+  2026-11-25-surgeon-floorshow/
+    photo.jpg
+    post.yaml
+    loop.wav      (generated — the exact 16 beats posted)
+    loop.json     (generated — cache key + tags, lets re-renders work without the drive)
+    frame.png     (generated — still preview)
+    reel.mp4      (generated)
+    caption.txt   (generated)
+```
+
+`post.yaml`:
+
+```yaml
+audio: /Volumes/Techno/Bandcamp/Surgeon - Floorshow.flac
+start: "1:32.400"      # downbeat of bar 1 — m:ss.mmm, h:mm:ss.mmm or seconds
+bpm: 139.5
+photo_tag: berlinphoto # optional, shown first
+tags: [techno, vinyl]
+label: Dynamic Tension # optional
+# artist / title / album / year: optional overrides of the file tags
+# motion: drift        # optional per-post override
+```
+
+## External drive handling
+
+If the audio path is missing: reuse `loop.wav` when `loop.json` matches the current
+`audio` / `start` / `bpm`; otherwise fail with "not found — is the drive connected?".
+
+## Out of scope (v1)
+
+Uploading/scheduling, beat detection, beat-pulse motion, AI captions, HEIC input.
+
+## Next
+
+1. Render a real track in `drift` and `progress` (`--compare`), view on phone, pick default.
+2. Tune safe-zone margins after checking a real upload.

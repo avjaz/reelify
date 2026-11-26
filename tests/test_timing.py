@@ -1,0 +1,45 @@
+import pytest
+
+from reelify.timing import loop_samples, loop_seconds, parse_timestamp
+
+
+@pytest.mark.parametrize(("bpm", "seconds"), [(128, 7.5), (140, 16 * 60 / 140), (120, 8.0), (139.5, 16 * 60 / 139.5)])
+def test_loop_seconds_is_sixteen_beats(bpm: float, seconds: float) -> None:
+    assert loop_seconds(bpm) == pytest.approx(seconds)
+
+
+def test_140_bpm_is_not_6_77() -> None:
+    assert loop_seconds(140) == pytest.approx(6.857, abs=1e-3)
+
+
+def test_loop_samples_rounds_to_nearest_sample() -> None:
+    assert loop_samples(128) == 360_000
+    assert loop_samples(140) == 329_143  # 329142.857…
+
+
+@pytest.mark.parametrize("bpm", [0, -128])
+def test_bpm_must_be_positive(bpm: float) -> None:
+    with pytest.raises(ValueError):
+        loop_seconds(bpm)
+
+
+@pytest.mark.parametrize(
+    ("raw", "seconds"),
+    [
+        ("1:32.400", 92.4),
+        ("92.4", 92.4),
+        ("0:01:32.4", 92.4),
+        ("1:00:00", 3600.0),
+        (" 0:05 ", 5.0),
+        (92.4, 92.4),
+        (0, 0.0),
+    ],
+)
+def test_parse_timestamp(raw: str | float, seconds: float) -> None:
+    assert parse_timestamp(raw) == pytest.approx(seconds)
+
+
+@pytest.mark.parametrize("raw", ["", "abc", "1:75", "1:60:00", "1.2.3", "-5", "1::2", -1])
+def test_parse_timestamp_rejects_garbage(raw: str | float) -> None:
+    with pytest.raises(ValueError):
+        parse_timestamp(raw)

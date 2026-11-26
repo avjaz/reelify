@@ -1,0 +1,13 @@
+# Copy this folder to posts/<date>-<artist>-<track>/ and drop photo.jpg next to it.
+audio: /Volumes/Techno/Bandcamp/Artist - Track.flac   # path on the external drive
+start: "1:32.400"       # downbeat of bar 1 (m:ss.mmm, h:mm:ss.mmm or seconds)
+bpm: 140                # decimals welcome: 139.5
+photo_tag: berlinphoto  # optional, shown first
+tags: [techno, vinyl, vinylcollection]
+label: Some Label       # optional (Bandcamp tags rarely include it)
+# Optional overrides of the audio file's tags:
+# artist: Surgeon
+# title: Floorshow
+# album: Basictonalvocabulary
+# year: 1997
+# motion: drift         # drift | progress | none
