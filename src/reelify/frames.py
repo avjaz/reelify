@@ -22,7 +22,10 @@ class TextLine:
 class Layout:
     photo_box: tuple[int, int, int, int]  # left, top, width, height
     lines: list[TextLine]
+    text_left: int
     text_top: int
+    progress_box: tuple[int, int, int]  # left, centre y, width
+    gradient: bool
 
 
 def load_photo(path: Path) -> Image.Image:
@@ -84,7 +87,26 @@ def _block_height(lines: list[TextLine], t: Template) -> int:
 
 
 def layout(photo_size: tuple[int, int], info: TrackInfo, tags: tuple[str, ...], t: Template) -> Layout:
-    aspect = photo_size[0] / photo_size[1]
+    return (_fill if t.layout == "fill" else _framed)(photo_size[0] / photo_size[1], info, tags, t)
+
+
+def _fill(aspect: float, info: TrackInfo, tags: tuple[str, ...], t: Template) -> Layout:
+    """Photo edge to edge from the top (cropped only if taller than 9:16); text bottom-anchored over a gradient."""
+    lines = _text_lines(info, tags, t, t.width - t.text_margin - t.safe_right)
+    if t.text_anchor == "edge":
+        # Measure to the ink of the last line, so the bottom gap visually equals the left margin.
+        last = lines[-1]
+        _, descent = last.font.getmetrics()
+        ink_below = max(0, last.font.getbbox(last.text, anchor="ls")[3])
+        text_top = t.height - t.text_margin - (_block_height(lines, t) - descent + ink_below)
+    else:
+        text_top = t.height - t.safe_bottom - _block_height(lines, t)
+    ph = t.height if t.photo_fit == "cover" else min(t.height, round(t.width / aspect))
+    progress = (t.text_margin, text_top - t.gap // 2, t.width - t.text_margin - t.safe_right)
+    return Layout((0, 0, t.width, ph), lines, t.text_margin, text_top, progress, gradient=True)
+
+
+def _framed(aspect: float, info: TrackInfo, tags: tuple[str, ...], t: Template) -> Layout:
     pw = round(t.width * t.photo_width)
     left = (t.width - pw) // 2
     lines = _text_lines(info, tags, t, t.width - left - t.safe_right)
@@ -100,7 +122,7 @@ def layout(photo_size: tuple[int, int], info: TrackInfo, tags: tuple[str, ...], 
     text_h = _block_height(lines, t)
     stack = ph + t.gap + text_h
     top = t.safe_top + max(0, (t.height - t.safe_top - t.safe_bottom - stack) // 2)
-    return Layout((left, top, pw, ph), lines, top + ph + t.gap)
+    return Layout((left, top, pw, ph), lines, left, top + ph + t.gap, (left, top + ph + t.gap // 2, pw), gradient=False)
 
 
 def _background(photo: Image.Image, t: Template) -> Image.Image:
@@ -110,16 +132,28 @@ def _background(photo: Image.Image, t: Template) -> Image.Image:
     return small.resize((t.width, t.height), Image.Resampling.BICUBIC)
 
 
-def _draw_text(base: Image.Image, lay: Layout, t: Template) -> Image.Image:
+def _overlay(lay: Layout, t: Template) -> tuple[Image.Image, int]:
+    """Gradient + text as one RGBA strip (and its y), pasted over each frame after the photo."""
+    y0 = max(0, lay.text_top - t.gradient_height) if lay.gradient else lay.text_top
+    overlay = Image.new("RGBA", (t.width, t.height - y0), (0, 0, 0, 0))
+    if lay.gradient:
+        ramp = lay.text_top - y0
+        alpha = [round(255 * t.gradient_opacity * min(1.0, y / ramp) ** 1.5) if ramp else 0 for y in range(overlay.height)]
+        mask = Image.new("L", (1, overlay.height))
+        mask.putdata(alpha)
+        shade = Image.new("RGBA", overlay.size, (0, 0, 0, 255))
+        shade.putalpha(mask.resize(overlay.size))
+        overlay = shade
+    text = Image.new("RGBA", overlay.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(text)
     rgb = ImageColor.getrgb(t.color)[:3]
-    overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay)
-    x, y = lay.photo_box[0], lay.text_top
+    y = lay.text_top - y0
     for line in lay.lines:
         ascent, _ = line.font.getmetrics()
-        draw.text((x, y + ascent), line.text, font=line.font, fill=(*rgb, round(255 * line.opacity)), anchor="ls")
+        draw.text((lay.text_left, y + ascent), line.text, font=line.font,
+                  fill=(*rgb, round(255 * line.opacity)), anchor="ls")
         y += _line_height(line) + t.line_gap
-    return Image.alpha_composite(base.convert("RGBA"), overlay).convert("RGB")
+    return Image.alpha_composite(overlay, text), y0
 
 
 class FrameRenderer:
@@ -129,12 +163,19 @@ class FrameRenderer:
         self.t, self.motion = t, motion
         self.layout = layout(photo.size, info, tags, t)
         left, top, pw, ph = self.layout.photo_box
-        self.base = _draw_text(_background(photo, t), self.layout, t)
-        self.still = photo.resize((pw, ph), Image.Resampling.LANCZOS)
+        self.base = _background(photo, t)
+        self.overlay, self.overlay_y = _overlay(self.layout, t)
+        self.still = ImageOps.fit(photo, (pw, ph), Image.Resampling.LANCZOS)
+        self.mask = None
+        if self.layout.gradient and top + ph < t.height and t.feather > 0:
+            ramp = [255] * max(0, ph - t.feather) + [round(255 * (1 - k / t.feather)) for k in range(min(ph, t.feather))]
+            column = Image.new("L", (1, ph))
+            column.putdata(ramp)
+            self.mask = column.resize((pw, ph))
         # Drift source: oversampled by the max zoom (stays sharp) and widened by the pan room.
         self.q = 1 + t.drift_zoom
         s = 1 + 2 * t.drift_pan
-        self.source = photo.resize((round(pw * s * self.q), round(ph * s * self.q)), Image.Resampling.LANCZOS) \
+        self.source = ImageOps.fit(photo, (round(pw * s * self.q), round(ph * s * self.q)), Image.Resampling.LANCZOS) \
             if motion == "drift" else self.still
 
     def _drift_photo(self, phase: float) -> Image.Image:
@@ -149,10 +190,10 @@ class FrameRenderer:
         return self.source.resize((pw, ph), Image.Resampling.BICUBIC, box=box)
 
     def _draw_progress(self, frame: Image.Image, phase: float) -> None:
-        left, top, pw, ph = self.layout.photo_box
+        left, cy, pw = self.layout.progress_box
         rgb = ImageColor.getrgb(self.t.color)[:3]
-        y = top + ph + self.t.gap // 2 - self.t.progress_height // 2
         h = self.t.progress_height
+        y = cy - h // 2
         overlay = Image.new("RGBA", (pw, h + 16), (0, 0, 0, 0))
         draw = ImageDraw.Draw(overlay)
         draw.rectangle((0, 8, pw - 1, 8 + h - 1), fill=(*rgb, 60))
@@ -167,7 +208,8 @@ class FrameRenderer:
         left, top, _, _ = self.layout.photo_box
         frame = self.base.copy()
         photo = self._drift_photo(phase) if self.motion == "drift" else self.still
-        frame.paste(photo, (left, top))
+        frame.paste(photo, (left, top), self.mask)
+        frame.paste(self.overlay, (0, self.overlay_y), self.overlay)
         if self.motion == "progress":
             self._draw_progress(frame, phase)
         return frame

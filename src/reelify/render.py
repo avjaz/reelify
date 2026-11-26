@@ -2,11 +2,13 @@
 
 import json
 import subprocess
+from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
-from .audio import prepare_loop
+from .audio import cache_key, prepare_loop
 from .config import Post, Template
+from .traktor import TraktorError, find_collection, find_track
 from .frames import FrameRenderer, load_photo
 from .metadata import TrackInfo, resolve
 from .timing import SAMPLE_RATE
@@ -62,9 +64,50 @@ def stream_durations(path: Path) -> dict[str, float]:
     return {s["codec_type"]: float(s["duration"]) for s in json.loads(out)["streams"]}
 
 
-def render_post(post: Post, t: Template, motions: list[str]) -> list[Path]:
-    loop = prepare_loop(post.folder, post.audio, post.start, post.bpm)
-    info = resolve(loop.tags, post.overrides)
+@dataclass(frozen=True)
+class Source:
+    audio: Path
+    start: float
+    bpm: float
+    fallback_tags: dict[str, str]  # Traktor's artist/title, used when the file tags lack them
+    origin: str  # human-readable: where start/bpm came from
+
+    @property
+    def key(self) -> dict[str, object]:
+        return cache_key(self.audio, self.start, self.bpm)
+
+
+def resolve_source(post: Post, t: Template) -> Source:
+    """post.yaml start/bpm win; anything missing comes from Traktor (hot cue `cue`, beatgrid BPM)."""
+    needs_traktor = post.start is None or post.bpm is None or not post.audio.is_absolute()
+    try:
+        track = find_track(find_collection(t.traktor_collection), post.audio)
+    except TraktorError:
+        if needs_traktor:
+            raise
+        track = None
+    audio = post.audio if post.audio.is_absolute() else track.path  # type: ignore[union-attr]
+    start, bpm, origin = post.start, post.bpm, []
+    if start is None:
+        assert track is not None
+        if post.cue not in track.hotcues:
+            raise RenderError(
+                f"no hot cue {post.cue} on {audio.name} in Traktor — set it on the downbeat and save "
+                "the collection, or give `start:` in post.yaml"
+            )
+        start = track.hotcues[post.cue]
+        origin.append(f"hot cue {post.cue}")
+    if bpm is None:
+        if track is None or not track.bpm:
+            raise RenderError(f"Traktor has no BPM for {audio.name} — analyse it, or give `bpm:` in post.yaml")
+        bpm = track.bpm
+        origin.append("Traktor grid BPM")
+    return Source(audio, start, bpm, track.tags() if track else {}, " + ".join(origin) or "post.yaml")
+
+
+def render_post(post: Post, t: Template, motions: list[str], src: Source) -> list[Path]:
+    loop = prepare_loop(post.folder, src.audio, src.start, src.bpm)
+    info = resolve({**src.fallback_tags, **loop.tags}, post.overrides)
     photo = load_photo(post.photo)
     (post.folder / "caption.txt").write_text(caption_text(info, post.tags))
 

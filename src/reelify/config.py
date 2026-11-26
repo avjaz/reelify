@@ -10,6 +10,7 @@ from .timing import parse_timestamp
 
 FONTS = Path(__file__).parent / "fonts"
 MOTIONS = ("drift", "progress", "none")
+LAYOUTS = ("fill", "framed")
 PHOTO_SUFFIXES = (".jpg", ".jpeg", ".png")
 
 
@@ -23,6 +24,13 @@ class Template:
     height: int = 1920
     fps: int = 30
     motion: str = "drift"
+    layout: str = "fill"  # fill: full-width photo from the top, text over a gradient; framed: inset photo
+    photo_fit: str = "cover"  # fill layout: width = full width, no crop; cover = whole frame, sides cropped
+    feather: int = 160  # fill/width: fade the photo's bottom edge into the background
+    text_margin: int = 64  # fill layout: text inset from the left edge (and bottom edge, when anchored to it)
+    text_anchor: str = "edge"  # fill layout: edge = text_margin above the bottom; safe = above IG's caption zone  # fill layout: text inset from the left edge
+    gradient_height: int = 420  # fill layout: fade-in height above the text block
+    gradient_opacity: float = 0.75
     # Instagram UI keep-clear zones (px)
     safe_top: int = 200
     safe_bottom: int = 400
@@ -35,24 +43,26 @@ class Template:
     font_regular: str = str(FONTS / "JetBrainsMono-Regular.ttf")
     color: str = "#FFFFFF"
     secondary_opacity: float = 0.6
-    artist_size: int = 68
-    title_size: int = 46
-    meta_size: int = 30
-    tags_size: int = 28
-    min_size: int = 34  # artist/title shrink to this before wrapping
-    line_gap: int = 18
+    artist_size: int = 48
+    title_size: int = 34
+    meta_size: int = 24
+    tags_size: int = 22
+    min_size: int = 30  # artist/title shrink to this before wrapping
+    line_gap: int = 12
     drift_zoom: float = 0.08
     drift_pan: float = 0.02  # fraction of photo width
     progress_height: int = 4
+    traktor_collection: str | None = None  # default: auto-discover
 
 
 @dataclass(frozen=True)
 class Post:
     folder: Path
     photo: Path
-    audio: Path
-    start: float
-    bpm: float
+    audio: Path  # absolute path, or a bare file name looked up in Traktor
+    start: float | None  # None -> Traktor hot cue `cue`
+    bpm: float | None  # None -> Traktor beatgrid
+    cue: int = 4
     tags: tuple[str, ...] = ()
     overrides: dict[str, Any] = field(default_factory=dict)
     motion: str | None = None
@@ -85,6 +95,12 @@ def load_template(folder: Path) -> Template:
             if key in data:
                 data[key] = str((path.parent / Path(data[key]).expanduser()).resolve())
         template = replace(template, **data)
+    if template.photo_fit not in ("width", "cover"):
+        raise ConfigError(f"photo_fit must be width or cover, got {template.photo_fit!r}")
+    if template.text_anchor not in ("edge", "safe"):
+        raise ConfigError(f"text_anchor must be edge or safe, got {template.text_anchor!r}")
+    if template.layout not in LAYOUTS:
+        raise ConfigError(f"layout must be one of {LAYOUTS}, got {template.layout!r}")
     if template.motion not in MOTIONS:
         raise ConfigError(f"motion must be one of {MOTIONS}, got {template.motion!r}")
     return template
@@ -113,16 +129,18 @@ def _hashtag(tag: Any) -> str:
 def load_post(folder: Path) -> Post:
     path = folder / "post.yaml"
     data = _read_yaml(path)
-    for key in ("audio", "start", "bpm"):
-        if key not in data:
-            raise ConfigError(f"{path}: missing `{key}`")
+    if "audio" not in data:
+        raise ConfigError(f"{path}: missing `audio`")
     try:
-        start = parse_timestamp(data["start"])
-        bpm = float(data["bpm"])
+        start = parse_timestamp(data["start"]) if data.get("start") is not None else None
+        bpm = float(data["bpm"]) if data.get("bpm") is not None else None
+        cue = int(data.get("cue", 4))
     except (TypeError, ValueError) as exc:
         raise ConfigError(f"{path}: {exc}") from exc
-    if bpm <= 0:
+    if bpm is not None and bpm <= 0:
         raise ConfigError(f"{path}: bpm must be positive")
+    if not 1 <= cue <= 8:
+        raise ConfigError(f"{path}: cue must be a Traktor hot cue number 1-8")
     raw_tags = data.get("tags") or []
     if isinstance(raw_tags, str):
         raw_tags = raw_tags.split()
@@ -136,6 +154,7 @@ def load_post(folder: Path) -> Post:
         audio=Path(str(data["audio"])).expanduser(),
         start=start,
         bpm=bpm,
+        cue=cue,
         tags=tuple(dict.fromkeys(_hashtag(t) for t in tags)),
         overrides={k: data[k] for k in ("artist", "title", "album", "label", "year") if k in data},
         motion=motion,

@@ -6,7 +6,8 @@ import sys
 from pathlib import Path
 
 from .config import MOTIONS, load_post, load_template, template_paths
-from .render import render_post, stream_durations
+from .audio import cached_key
+from .render import render_post, resolve_source, stream_durations
 from .timing import loop_seconds
 
 COMPARE = ["drift", "progress"]
@@ -25,9 +26,10 @@ def output_names(motions: list[str]) -> list[str]:
     return ["reel.mp4"] if len(motions) == 1 else [f"reel-{m}.mp4" for m in motions]
 
 
-def up_to_date(folder: Path, photo: Path, motions: list[str]) -> bool:
+def up_to_date(folder: Path, photo: Path, motions: list[str], key: dict[str, object]) -> bool:
+    """Outputs exist, are newer than the inputs, and were cut from the same audio/start/bpm."""
     outs = [folder / name for name in output_names(motions)]
-    if not all(o.is_file() for o in outs):
+    if not all(o.is_file() for o in outs) or cached_key(folder) != key:
         return False
     inputs = [folder / "post.yaml", photo, *template_paths(folder)]
     return max(p.stat().st_mtime for p in inputs) < min(o.stat().st_mtime for o in outs)
@@ -61,14 +63,15 @@ def main(argv: list[str] | None = None) -> int:
             post = load_post(folder)
             template = load_template(folder)
             motions = COMPARE if args.compare else [args.motion or post.motion or template.motion]
-            if not args.force and up_to_date(folder, post.photo, motions):
+            src = resolve_source(post, template)
+            if not args.force and up_to_date(folder, post.photo, motions, src.key):
                 print(f"·  {folder.name}: up to date")
                 continue
-            outputs = render_post(post, template, motions)
+            outputs = render_post(post, template, motions, src)
             for out in outputs:
                 d = stream_durations(out)
                 print(f"✓  {folder.name}/{out.name}  "
-                      f"{loop_seconds(post.bpm):.3f}s @ {post.bpm:g} BPM  "
+                      f"start {src.start:.3f}s, {loop_seconds(src.bpm):.3f}s @ {src.bpm:g} BPM ({src.origin})  "
                       f"(video {d.get('video', 0):.4f}s / audio {d.get('audio', 0):.4f}s)")
         except Exception as exc:  # report and continue the batch
             failed += 1

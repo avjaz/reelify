@@ -27,7 +27,7 @@ class Loop:
         return self.samples / SAMPLE_RATE
 
 
-def _cache_key(audio: Path, start: float, bpm: float) -> dict[str, object]:
+def cache_key(audio: Path, start: float, bpm: float) -> dict[str, object]:
     return {"audio": str(audio), "start": start, "bpm": bpm, "sample_rate": SAMPLE_RATE}
 
 
@@ -36,9 +36,16 @@ def _wav_frames(path: Path) -> int:
         return w.getnframes()
 
 
+def cached_key(folder: Path) -> dict[str, object] | None:
+    loop_json = folder / "loop.json"
+    if not (loop_json.is_file() and (folder / "loop.wav").is_file()):
+        return None
+    return json.loads(loop_json.read_text()).get("key")
+
+
 def prepare_loop(folder: Path, audio: Path, start: float, bpm: float) -> Loop:
     loop_wav, loop_json = folder / "loop.wav", folder / "loop.json"
-    key = _cache_key(audio, start, bpm)
+    key = cache_key(audio, start, bpm)
     if loop_wav.is_file() and loop_json.is_file():
         cached = json.loads(loop_json.read_text())
         if cached.get("key") == key:

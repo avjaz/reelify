@@ -10,15 +10,17 @@ that shows off the record. Uploading stays manual: the tool produces `reel.mp4` 
 | 1 | Purpose | Content creation, not uploading. Template: photo + track snippet + text. |
 | 2 | Audio cut | User supplies the downbeat timestamp; tool cuts exactly 16 beats (4 bars of 4/4) from there. Decimal BPM allowed. |
 | 3 | Length | One 4-bar pass = the whole Reel. `16 × 60 / bpm` s (140 BPM → 6.857 s). |
-| 4 | Framing | 1080×1920. Photo (OnePlus 12, 3:4 portrait) un-cropped over a blurred, darkened copy of itself. No title area. |
+| 4 | Framing | 1080×1920. **Fill layout**: photo covers the whole frame (`photo_fit: cover`, ~12 % trimmed per side for 3:4 shots); text over a dark gradient above IG's caption zone. `photo_fit: width` (full width, no crop, feathered into blur) and `layout: framed` (original inset look) remain options. |
 | 5 | Text | On screen **and** in `caption.txt` (pasted into the IG caption so it is searchable). |
 | 6 | Input | One folder per post with `photo.jpg` + `post.yaml`. Values in `post.yaml` override audio tags. |
 | 6b | Metadata | Artist / title / album / year from the file tags via `ffprobe` (track artist preferred over album artist). Label is a `post.yaml` field (falls back to label/publisher tags). Missing artist/title fails loudly. |
-| 7 | On-screen text | **ARTIST** / Track / `Album · Label · Year` / `#tags`, below the photo, clear of IG's bottom UI and right-hand buttons. Photo shrinks and sits high to make room. |
+| 7 | On-screen text | **ARTIST** / Track / `Album · Label · Year` / `#tags`, bottom-left over the gradient, 64 px from the left and bottom edges (`text_anchor: edge`; measured to the glyph ink). Overlaps IG's caption zone in the feed by choice — `text_anchor: safe` lifts it above. |
 | 8 | Stack | Python 3 + Pillow (frames, text) + ffmpeg/ffprobe (audio cut, encode), run with `uv`. Light typing, tests for duration math, timestamp parsing, tag fallback only. |
-| 9 | Type | JetBrains Mono (Bold artist, Regular rest), white, secondary lines ~60 % opacity. Configurable in `template.yaml`. |
-| 10 | Motion | `drift` (slow zoom that returns to start) and `progress` (bar filling across 16 beats) — render both, pick a default after viewing. `none` also supported. |
+| 9 | Type | JetBrains Mono (Bold artist, Regular rest), white, secondary lines ~60 % opacity. Sizes 48 / 34 / 24 / 22 px (reduced ~30 % after first real post). Configurable in `template.yaml`. |
+| 10 | Motion | **`drift`** (slow zoom + sway that returns to start) is the default, chosen after comparing on a real post. `progress` and `none` remain available. |
 | 11 | Workflow | `reelify <post-folder | posts-folder>`; batch skips up-to-date folders, `--force` re-renders. Audio is a path to the library on an external drive. |
+| 12 | Start + BPM from Traktor | Start = **hot cue 4** (set on the downbeat in Traktor, snap on), read from `collection.nml`; `cue:` overrides the number. BPM from the Traktor beatgrid (full precision). A precise `start:` / `bpm:` in `post.yaml` still wins. Whole-second Traktor timestamps are too coarse (a beat at 140 BPM is 0.43 s). |
+| 13 | Traktor collection location | Music stays on the LaCie; `collection.nml` lives on the laptop. Auto-discovered: `~/Documents/Music/Traktor/collection.nml`, else the newest `~/Documents/Native Instruments/Traktor */collection.nml`. `traktor_collection:` in `template.yaml` overrides. The old-laptop collection on the LaCie is ignored — tracks are re-imported fresh. |
 
 ## Seamless-loop details
 
@@ -56,6 +58,25 @@ label: Dynamic Tension # optional
 # artist / title / album / year: optional overrides of the file tags
 # motion: drift        # optional per-post override
 ```
+
+## Traktor integration (v2)
+
+- `collection.nml` (NML v20). Per `ENTRY`: `LOCATION DIR/FILE/VOLUME`, `CUE_V2 TYPE="4"` = beatgrid
+  anchor with `<GRID BPM>`, `CUE_V2 TYPE="0" HOTCUE="n"` = hot cue (0-based: hot cue 4 → `HOTCUE="3"`),
+  `START` in ms with µs precision.
+- Track lookup by file name (+ size if names clash) — Traktor's `/:`-style paths with volume
+  names are awkward to map.
+- No hot cue 4 on the track → clear error, unless `start:` is given in `post.yaml`.
+- Library is mostly Beatport AIFF on the LaCie; ffprobe reads AIFF ID3 tags. Traktor's
+  artist/title (`ENTRY ARTIST/TITLE`) are a fallback if file tags are thin.
+- Risk to verify: for MP3, Traktor and ffmpeg may disagree on time zero by ~25 ms
+  (encoder delay). AIFF/WAV/FLAC are unaffected.
+
+## Pending (user, in Traktor)
+
+1. Add the LaCie music folder(s) under Preferences → File Management → Music Folders.
+2. Track Collection → *Import Music Folders*, let Traktor analyse.
+3. Per track to post: check the grid, set hot cue 4 on the downbeat.
 
 ## External drive handling
 

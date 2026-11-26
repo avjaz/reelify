@@ -1,11 +1,13 @@
 # Copy this folder to posts/<date>-<artist>-<track>/ and drop photo.jpg next to it.
-audio: /Volumes/Techno/Bandcamp/Artist - Track.flac   # path on the external drive
-start: "1:32.400"       # downbeat of bar 1 (m:ss.mmm, h:mm:ss.mmm or seconds)
-bpm: 140                # decimals welcome: 139.5
+# In Traktor: check the grid, put hot cue 4 on the downbeat, save the collection.
+audio: 12177542_Black_Day_Adam_Beyer_Remix.aif  # file name (looked up in Traktor) or full path
 photo_tag: berlinphoto  # optional, shown first
 tags: [techno, vinyl, vinylcollection]
-label: Some Label       # optional (Bandcamp tags rarely include it)
-# Optional overrides of the audio file's tags:
+label: Some Label       # optional
+# Optional — these override Traktor and the file tags:
+# cue: 4                # which hot cue marks the downbeat (default 4)
+# start: "1:32.417"     # exact start instead of a hot cue
+# bpm: 140
 # artist: Surgeon
 # title: Floorshow
 # album: Basictonalvocabulary
