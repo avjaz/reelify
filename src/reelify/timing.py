@@ -21,6 +21,18 @@ def loop_samples(bpm: float, sample_rate: int = SAMPLE_RATE) -> int:
     return round(loop_seconds(bpm) * sample_rate)
 
 
+def frame_aligned(bpm: float, fps: int, sample_rate: int = SAMPLE_RATE) -> tuple[int, int]:
+    """(frames, samples) for the whole number of video frames nearest to 16 beats.
+
+    At a standard fps each frame is a whole number of samples (48 kHz / 30 fps = 1600), so audio
+    and video lengths match exactly with no fractional frame rate.
+    """
+    if sample_rate % fps:
+        raise ValueError(f"fps {fps} must divide the sample rate {sample_rate}")
+    frames = max(1, round(loop_seconds(bpm) * fps))
+    return frames, frames * (sample_rate // fps)
+
+
 def parse_timestamp(value: str | int | float) -> float:
     """Parse '92.4', '1:32.400' or '0:01:32.4' into seconds."""
     if isinstance(value, (int, float)):

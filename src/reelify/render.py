@@ -3,7 +3,6 @@
 import json
 import subprocess
 from dataclasses import dataclass
-from fractions import Fraction
 from pathlib import Path
 
 from .audio import cache_key, prepare_loop
@@ -29,16 +28,18 @@ def caption_text(info: TrackInfo, tags: tuple[str, ...]) -> str:
 
 
 def encode(renderer: FrameRenderer, loop_wav: Path, samples: int, t: Template, out: Path) -> None:
-    """Pipe frames into ffmpeg at a rational fps chosen so video length == audio length exactly."""
-    n = max(1, round(samples / SAMPLE_RATE * t.fps))
-    rate = Fraction(n * SAMPLE_RATE, samples)
+    """Pipe frames into ffmpeg at a standard fps; the loop is a whole number of frames, so lengths match."""
+    n, remainder = divmod(samples * t.fps, SAMPLE_RATE)
+    if remainder:
+        raise RenderError(f"loop of {samples} samples is not a whole number of frames at {t.fps} fps")
     cmd = [
         "ffmpeg", "-v", "error", "-y",
         "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{t.width}x{t.height}",
-        "-framerate", f"{rate.numerator}/{rate.denominator}", "-i", "pipe:0",
+        "-framerate", str(t.fps), "-i", "pipe:0",
         "-i", str(loop_wav),
         "-map", "0:v", "-map", "1:a",
-        "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p", "-profile:v", "high",
+        # crf 12 (high quality) shrinks the keyframe "pop" where the loop restarts
+        "-c:v", "libx264", "-preset", "slow", "-crf", "12", "-pix_fmt", "yuv420p", "-profile:v", "high",
         "-c:a", "aac", "-b:a", "256k", "-ar", str(SAMPLE_RATE),
         "-movflags", "+faststart",
         str(out),
@@ -71,10 +72,12 @@ class Source:
     bpm: float
     fallback_tags: dict[str, str]  # Traktor's artist/title, used when the file tags lack them
     origin: str  # human-readable: where start/bpm came from
+    fps: int
+    preroll: float
 
     @property
     def key(self) -> dict[str, object]:
-        return cache_key(self.audio, self.start, self.bpm)
+        return cache_key(self.audio, self.start, self.bpm, self.fps, self.preroll)
 
 
 def resolve_source(post: Post, t: Template) -> Source:
@@ -102,11 +105,13 @@ def resolve_source(post: Post, t: Template) -> Source:
             raise RenderError(f"Traktor has no BPM for {audio.name} — analyse it, or give `bpm:` in post.yaml")
         bpm = track.bpm
         origin.append("Traktor grid BPM")
-    return Source(audio, start, bpm, track.tags() if track else {}, " + ".join(origin) or "post.yaml")
+    return Source(audio, start, bpm, track.tags() if track else {}, " + ".join(origin) or "post.yaml",
+                  t.fps, t.preroll_ms / 1000)
 
 
-def render_post(post: Post, t: Template, motions: list[str], src: Source) -> list[Path]:
-    loop = prepare_loop(post.folder, src.audio, src.start, src.bpm)
+def render_post(post: Post, t: Template, motions: list[str], src: Source) -> tuple[list[Path], float]:
+    """Returns the outputs and the loop's speed factor (1.0 = untouched)."""
+    loop = prepare_loop(post.folder, src.audio, src.start, src.bpm, src.fps, src.preroll)
     info = resolve({**src.fallback_tags, **loop.tags}, post.overrides)
     photo = load_photo(post.photo)
     (post.folder / "caption.txt").write_text(caption_text(info, post.tags))
@@ -119,4 +124,4 @@ def render_post(post: Post, t: Template, motions: list[str], src: Source) -> lis
         out = post.folder / ("reel.mp4" if len(motions) == 1 else f"reel-{motion}.mp4")
         encode(renderer, loop.path, loop.samples, t, out)
         outputs.append(out)
-    return outputs
+    return outputs, loop.speed

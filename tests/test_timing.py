@@ -1,6 +1,6 @@
 import pytest
 
-from reelify.timing import loop_samples, loop_seconds, parse_timestamp
+from reelify.timing import frame_aligned, loop_samples, loop_seconds, parse_timestamp
 
 
 @pytest.mark.parametrize(("bpm", "seconds"), [(128, 7.5), (140, 16 * 60 / 140), (120, 8.0), (139.5, 16 * 60 / 139.5)])
@@ -43,3 +43,23 @@ def test_parse_timestamp(raw: str | float, seconds: float) -> None:
 def test_parse_timestamp_rejects_garbage(raw: str | float) -> None:
     with pytest.raises(ValueError):
         parse_timestamp(raw)
+
+
+@pytest.mark.parametrize(
+    ("bpm", "frames", "samples"),
+    [(128, 225, 360_000), (140, 206, 329_600), (141.999741, 203, 324_800)],
+)
+def test_frame_aligned_is_whole_frames_of_whole_samples(bpm: float, frames: int, samples: int) -> None:
+    assert frame_aligned(bpm, 30) == (frames, samples)
+
+
+@pytest.mark.parametrize("bpm", [120, 128, 132.5, 140, 141.999741, 145, 150])
+def test_frame_fit_changes_speed_by_at_most_half_a_frame(bpm: float) -> None:
+    _, samples = frame_aligned(bpm, 30)
+    assert abs(samples - loop_samples(bpm)) <= 800  # half a frame at 30 fps
+    assert abs(samples / loop_samples(bpm) - 1) < 0.0025
+
+
+def test_fps_must_divide_sample_rate() -> None:
+    with pytest.raises(ValueError):
+        frame_aligned(140, 29)

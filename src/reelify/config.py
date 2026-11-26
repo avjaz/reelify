@@ -22,13 +22,14 @@ class ConfigError(ValueError):
 class Template:
     width: int = 1080
     height: int = 1920
-    fps: int = 30
+    fps: int = 30  # must divide 48000 (24, 25, 30, 50, 60); IG's native rate is 30
+    preroll_ms: float = 20.0  # loop starts this long before the downbeat: seam lands before the kick
     motion: str = "drift"
     layout: str = "fill"  # fill: full-width photo from the top, text over a gradient; framed: inset photo
     photo_fit: str = "cover"  # fill layout: width = full width, no crop; cover = whole frame, sides cropped
     feather: int = 160  # fill/width: fade the photo's bottom edge into the background
     text_margin: int = 64  # fill layout: text inset from the left edge (and bottom edge, when anchored to it)
-    text_anchor: str = "edge"  # fill layout: edge = text_margin above the bottom; safe = above IG's caption zone  # fill layout: text inset from the left edge
+    text_anchor: str = "feed"  # fill layout: feed = text_margin inside IG's 4:5 feed crop; edge = above the frame bottom; safe = above IG's caption zone  # fill layout: text inset from the left edge
     gradient_height: int = 420  # fill layout: fade-in height above the text block
     gradient_opacity: float = 0.75
     # Instagram UI keep-clear zones (px)
@@ -97,8 +98,10 @@ def load_template(folder: Path) -> Template:
         template = replace(template, **data)
     if template.photo_fit not in ("width", "cover"):
         raise ConfigError(f"photo_fit must be width or cover, got {template.photo_fit!r}")
-    if template.text_anchor not in ("edge", "safe"):
-        raise ConfigError(f"text_anchor must be edge or safe, got {template.text_anchor!r}")
+    if template.text_anchor not in ("feed", "edge", "safe"):
+        raise ConfigError(f"text_anchor must be feed, edge or safe, got {template.text_anchor!r}")
+    if 48_000 % template.fps:
+        raise ConfigError(f"fps must divide 48000 (24, 25, 30, 50, 60), got {template.fps}")
     if template.layout not in LAYOUTS:
         raise ConfigError(f"layout must be one of {LAYOUTS}, got {template.layout!r}")
     if template.motion not in MOTIONS:

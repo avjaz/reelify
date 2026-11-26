@@ -67,11 +67,12 @@ def main(argv: list[str] | None = None) -> int:
             if not args.force and up_to_date(folder, post.photo, motions, src.key):
                 print(f"·  {folder.name}: up to date")
                 continue
-            outputs = render_post(post, template, motions, src)
+            outputs, speed = render_post(post, template, motions, src)
             for out in outputs:
                 d = stream_durations(out)
                 print(f"✓  {folder.name}/{out.name}  "
-                      f"start {src.start:.3f}s, {loop_seconds(src.bpm):.3f}s @ {src.bpm:g} BPM ({src.origin})  "
+                      f"start {src.start:.3f}s, {loop_seconds(src.bpm):.3f}s @ {src.bpm:g} BPM ({src.origin}); "
+                      f"fitted to {d.get('video', 0):.4f}s @ {template.fps} fps, speed {(speed - 1) * 100:+.2f}%  "
                       f"(video {d.get('video', 0):.4f}s / audio {d.get('audio', 0):.4f}s)")
         except Exception as exc:  # report and continue the batch
             failed += 1

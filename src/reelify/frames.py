@@ -90,15 +90,22 @@ def layout(photo_size: tuple[int, int], info: TrackInfo, tags: tuple[str, ...], 
     return (_fill if t.layout == "fill" else _framed)(photo_size[0] / photo_size[1], info, tags, t)
 
 
+def feed_crop(t: Template) -> int:
+    """Pixels Instagram cuts from the top and bottom when showing a 9:16 Reel as 4:5 in the feed."""
+    return max(0, (t.height - round(t.width * 5 / 4)) // 2)
+
+
 def _fill(aspect: float, info: TrackInfo, tags: tuple[str, ...], t: Template) -> Layout:
     """Photo edge to edge from the top (cropped only if taller than 9:16); text bottom-anchored over a gradient."""
     lines = _text_lines(info, tags, t, t.width - t.text_margin - t.safe_right)
-    if t.text_anchor == "edge":
+    if t.text_anchor in ("edge", "feed"):
         # Measure to the ink of the last line, so the bottom gap visually equals the left margin.
+        # feed: measured from the bottom of IG's 4:5 feed crop (centred), so nothing is cut off there.
         last = lines[-1]
         _, descent = last.font.getmetrics()
         ink_below = max(0, last.font.getbbox(last.text, anchor="ls")[3])
-        text_top = t.height - t.text_margin - (_block_height(lines, t) - descent + ink_below)
+        bottom = t.height - (feed_crop(t) if t.text_anchor == "feed" else 0)
+        text_top = bottom - t.text_margin - (_block_height(lines, t) - descent + ink_below)
     else:
         text_top = t.height - t.safe_bottom - _block_height(lines, t)
     ph = t.height if t.photo_fit == "cover" else min(t.height, round(t.width / aspect))
@@ -179,12 +186,15 @@ class FrameRenderer:
             if motion == "drift" else self.still
 
     def _drift_photo(self, phase: float) -> Image.Image:
-        """Zoom 1 -> 1+drift_zoom -> 1 with a sideways sway; identical at phase 0 and 1."""
+        """Zoom 1 -> 1+drift_zoom -> 1 with a sideways sway; identical and at rest at phase 0 and 1."""
         _, _, pw, ph = self.layout.photo_box
         sw, sh = self.source.size
-        zoom = 1 + self.t.drift_zoom * (1 - math.cos(2 * math.pi * phase)) / 2
+        # Both curves have zero velocity at phase 0/1, so the loop point is a moment of stillness:
+        # a stall in Instagram's player there looks like a held frame, not a jump.
+        ease = (1 - math.cos(2 * math.pi * phase)) / 2  # 0 -> 1 -> 0
+        zoom = 1 + self.t.drift_zoom * ease
         win_w, win_h = pw * self.q / zoom, ph * self.q / zoom
-        cx = sw / 2 + math.sin(2 * math.pi * phase) * self.t.drift_pan * pw * self.q
+        cx = sw / 2 + math.sin(2 * math.pi * phase) * ease * self.t.drift_pan * pw * self.q
         cy = sh / 2
         box = (cx - win_w / 2, cy - win_h / 2, cx + win_w / 2, cy + win_h / 2)
         return self.source.resize((pw, ph), Image.Resampling.BICUBIC, box=box)
