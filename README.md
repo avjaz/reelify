@@ -1,6 +1,6 @@
 # reelify
 
-Photo + 4 bars of a techno track → a seamlessly looping 9:16 Instagram Reel, with
+Photo + 8 bars of a techno track → a seamlessly looping 9:16 Instagram Reel, with
 artist / track / album · label · year / hashtags on screen and in `caption.txt`.
 See [PLAN.md](PLAN.md) for the design.
 

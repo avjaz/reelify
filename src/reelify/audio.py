@@ -1,7 +1,7 @@
 """Cut the 4-bar loop, fit it to a whole number of video frames, cache it (survives an unplugged drive).
 
 Why the fit: Instagram re-encodes to a standard frame rate, so the loop must be exactly N frames
-long at a standard fps. 16 beats rarely is, so the cut is resampled (tape-style speed change,
+long at a standard fps. A whole number of bars rarely is, so the cut is resampled (tape-style speed change,
 at most half a frame over the loop — ~0.25 %, a few cents of pitch) to exactly N frames of
 samples. Every beat is still there; nothing is padded or chopped at the seam.
 """
@@ -26,7 +26,7 @@ class AudioError(RuntimeError):
 class Loop:
     path: Path
     samples: int  # final length: a whole number of video frames
-    source_samples: int  # exact 16 beats before fitting
+    source_samples: int  # exact bars before fitting
     tags: dict[str, str]
 
     @property
@@ -35,8 +35,8 @@ class Loop:
         return self.source_samples / self.samples
 
 
-def cache_key(audio: Path, start: float, bpm: float, fps: int, preroll: float) -> dict[str, object]:
-    return {"audio": str(audio), "start": start, "bpm": bpm, "fps": fps, "preroll": preroll,
+def cache_key(audio: Path, start: float, bpm: float, fps: int, preroll: float, bars: int) -> dict[str, object]:
+    return {"audio": str(audio), "start": start, "bpm": bpm, "bars": bars, "fps": fps, "preroll": preroll,
             "sample_rate": SAMPLE_RATE, "v": 2}
 
 
@@ -58,12 +58,12 @@ def _ffmpeg(args: list[str], what: str) -> None:
         raise AudioError(f"ffmpeg failed {what}:\n{result.stderr.strip()}")
 
 
-def prepare_loop(folder: Path, audio: Path, start: float, bpm: float, fps: int, preroll: float) -> Loop:
+def prepare_loop(folder: Path, audio: Path, start: float, bpm: float, fps: int, preroll: float, bars: int) -> Loop:
     """Loop starts `preroll` s before the downbeat so the seam sits in the quiet tail, not on the kick."""
     loop_wav, loop_json = folder / "loop.wav", folder / "loop.json"
-    key = cache_key(audio, start, bpm, fps, preroll)
-    exact = loop_samples(bpm)
-    _, target = frame_aligned(bpm, fps)
+    key = cache_key(audio, start, bpm, fps, preroll, bars)
+    exact = loop_samples(bpm, bars)
+    _, target = frame_aligned(bpm, fps, bars)
     if loop_wav.is_file() and loop_json.is_file():
         cached = json.loads(loop_json.read_text())
         if cached.get("key") == key:
@@ -76,7 +76,7 @@ def prepare_loop(folder: Path, audio: Path, start: float, bpm: float, fps: int, 
     if first < 0:
         raise AudioError(f"start {start:.3f}s is too close to the beginning of the track for the pre-roll")
 
-    # 1. Exact 16 beats, sample-accurate.
+    # 1. Exact `bars` bars, sample-accurate.
     cut = folder / "loop-exact.wav"
     _ffmpeg(["-i", str(audio), "-vn", "-af",
              f"aresample={SAMPLE_RATE},atrim=start_sample={first}:end_sample={first + exact},asetpts=PTS-STARTPTS",
@@ -84,7 +84,7 @@ def prepare_loop(folder: Path, audio: Path, start: float, bpm: float, fps: int, 
     got = _wav_frames(cut)
     if got != exact:
         cut.unlink(missing_ok=True)
-        raise AudioError(f"track ends before 4 bars are complete (got {got} of {exact} samples) — check `start`")
+        raise AudioError(f"track ends before {bars} bars are complete (got {got} of {exact} samples) — check `start`")
 
     # 2. Resample to exactly `target` samples (= N video frames), then fade the edges.
     rate = round(SAMPLE_RATE * exact / target)

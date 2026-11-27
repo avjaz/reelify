@@ -90,21 +90,24 @@ def layout(photo_size: tuple[int, int], info: TrackInfo, tags: tuple[str, ...], 
     return (_fill if t.layout == "fill" else _framed)(photo_size[0] / photo_size[1], info, tags, t)
 
 
-def feed_crop(t: Template) -> int:
-    """Pixels Instagram cuts from the top and bottom when showing a 9:16 Reel as 4:5 in the feed."""
-    return max(0, (t.height - round(t.width * 5 / 4)) // 2)
+CROP_ASPECTS = {"square": 1.0, "feed": 5 / 4}  # height / width of IG's centred crops
+
+
+def feed_crop(t: Template, anchor: str = "feed") -> int:
+    """Pixels Instagram cuts from the top and bottom of a 9:16 Reel: 4:5 (mobile feed) or 1:1 (desktop feed)."""
+    return max(0, (t.height - round(t.width * CROP_ASPECTS[anchor])) // 2)
 
 
 def _fill(aspect: float, info: TrackInfo, tags: tuple[str, ...], t: Template) -> Layout:
     """Photo edge to edge from the top (cropped only if taller than 9:16); text bottom-anchored over a gradient."""
     lines = _text_lines(info, tags, t, t.width - t.text_margin - t.safe_right)
-    if t.text_anchor in ("edge", "feed"):
+    if t.text_anchor in ("edge", *CROP_ASPECTS):
         # Measure to the ink of the last line, so the bottom gap visually equals the left margin.
-        # feed: measured from the bottom of IG's 4:5 feed crop (centred), so nothing is cut off there.
+        # square/feed: measured from the bottom of IG's centred 1:1 / 4:5 crop, so nothing is cut off there.
         last = lines[-1]
         _, descent = last.font.getmetrics()
         ink_below = max(0, last.font.getbbox(last.text, anchor="ls")[3])
-        bottom = t.height - (feed_crop(t) if t.text_anchor == "feed" else 0)
+        bottom = t.height - (feed_crop(t, t.text_anchor) if t.text_anchor != "edge" else 0)
         text_top = bottom - t.text_margin - (_block_height(lines, t) - descent + ink_below)
     else:
         text_top = t.height - t.safe_bottom - _block_height(lines, t)

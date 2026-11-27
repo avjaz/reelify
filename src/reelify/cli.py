@@ -71,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
             for out in outputs:
                 d = stream_durations(out)
                 print(f"✓  {folder.name}/{out.name}  "
-                      f"start {src.start:.3f}s, {loop_seconds(src.bpm):.3f}s @ {src.bpm:g} BPM ({src.origin}); "
+                      f"start {src.start:.3f}s, {src.bars} bars = {loop_seconds(src.bpm, src.bars):.3f}s @ {src.bpm:g} BPM ({src.origin}); "
                       f"fitted to {d.get('video', 0):.4f}s @ {template.fps} fps, speed {(speed - 1) * 100:+.2f}%  "
                       f"(video {d.get('video', 0):.4f}s / audio {d.get('audio', 0):.4f}s)")
         except Exception as exc:  # report and continue the batch

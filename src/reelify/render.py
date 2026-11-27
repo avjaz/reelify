@@ -74,10 +74,11 @@ class Source:
     origin: str  # human-readable: where start/bpm came from
     fps: int
     preroll: float
+    bars: int
 
     @property
     def key(self) -> dict[str, object]:
-        return cache_key(self.audio, self.start, self.bpm, self.fps, self.preroll)
+        return cache_key(self.audio, self.start, self.bpm, self.fps, self.preroll, self.bars)
 
 
 def resolve_source(post: Post, t: Template) -> Source:
@@ -106,12 +107,12 @@ def resolve_source(post: Post, t: Template) -> Source:
         bpm = track.bpm
         origin.append("Traktor grid BPM")
     return Source(audio, start, bpm, track.tags() if track else {}, " + ".join(origin) or "post.yaml",
-                  t.fps, t.preroll_ms / 1000)
+                  t.fps, t.preroll_ms / 1000, t.bars)
 
 
 def render_post(post: Post, t: Template, motions: list[str], src: Source) -> tuple[list[Path], float]:
     """Returns the outputs and the loop's speed factor (1.0 = untouched)."""
-    loop = prepare_loop(post.folder, src.audio, src.start, src.bpm, src.fps, src.preroll)
+    loop = prepare_loop(post.folder, src.audio, src.start, src.bpm, src.fps, src.preroll, src.bars)
     info = resolve({**src.fallback_tags, **loop.tags}, post.overrides)
     photo = load_photo(post.photo)
     (post.folder / "caption.txt").write_text(caption_text(info, post.tags))

@@ -3,7 +3,7 @@
 import re
 
 SAMPLE_RATE = 48_000
-BARS = 4
+BARS = 8
 BEATS_PER_BAR = 4
 
 _TIMESTAMP = re.compile(r"^(?:(\d+):)?(?:(\d+):)?(\d+(?:\.\d+)?)$")
@@ -16,20 +16,20 @@ def loop_seconds(bpm: float, bars: int = BARS, beats_per_bar: int = BEATS_PER_BA
     return bars * beats_per_bar * 60.0 / bpm
 
 
-def loop_samples(bpm: float, sample_rate: int = SAMPLE_RATE) -> int:
+def loop_samples(bpm: float, bars: int = BARS, sample_rate: int = SAMPLE_RATE) -> int:
     """Loop length in whole samples (rounding error < half a sample)."""
-    return round(loop_seconds(bpm) * sample_rate)
+    return round(loop_seconds(bpm, bars) * sample_rate)
 
 
-def frame_aligned(bpm: float, fps: int, sample_rate: int = SAMPLE_RATE) -> tuple[int, int]:
-    """(frames, samples) for the whole number of video frames nearest to 16 beats.
+def frame_aligned(bpm: float, fps: int, bars: int = BARS, sample_rate: int = SAMPLE_RATE) -> tuple[int, int]:
+    """(frames, samples) for the whole number of video frames nearest to `bars` bars.
 
     At a standard fps each frame is a whole number of samples (48 kHz / 30 fps = 1600), so audio
     and video lengths match exactly with no fractional frame rate.
     """
     if sample_rate % fps:
         raise ValueError(f"fps {fps} must divide the sample rate {sample_rate}")
-    frames = max(1, round(loop_seconds(bpm) * fps))
+    frames = max(1, round(loop_seconds(bpm, bars) * fps))
     return frames, frames * (sample_rate // fps)
 
 

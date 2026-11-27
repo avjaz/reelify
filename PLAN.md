@@ -8,13 +8,13 @@ that shows off the record. Uploading stays manual: the tool produces `reel.mp4` 
 | # | Topic | Decision |
 |---|-------|----------|
 | 1 | Purpose | Content creation, not uploading. Template: photo + track snippet + text. |
-| 2 | Audio cut | User supplies the downbeat timestamp; tool cuts exactly 16 beats (4 bars of 4/4) from there. Decimal BPM allowed. |
-| 3 | Length | One 4-bar pass = the whole Reel. `16 × 60 / bpm` s (140 BPM → 6.857 s). |
+| 2 | Audio cut | User supplies the downbeat timestamp; tool cuts exactly `bars` bars of 4/4 from there (default **8** = 32 beats; was 4 until the first post felt too short). Decimal BPM allowed. |
+| 3 | Length | One pass = the whole Reel. `bars × 4 × 60 / bpm` s; 8 bars at 140 BPM → 13.71 s (4 bars felt too short on IG). `bars:` in `template.yaml`. |
 | 4 | Framing | 1080×1920. **Fill layout**: photo covers the whole frame (`photo_fit: cover`, ~12 % trimmed per side for 3:4 shots); text over a dark gradient above IG's caption zone. `photo_fit: width` (full width, no crop, feathered into blur) and `layout: framed` (original inset look) remain options. |
 | 5 | Text | On screen **and** in `caption.txt` (pasted into the IG caption so it is searchable). |
 | 6 | Input | One folder per post with `photo.jpg` + `post.yaml`. Values in `post.yaml` override audio tags. |
 | 6b | Metadata | Artist / title / album / year from the file tags via `ffprobe` (track artist preferred over album artist). Label is a `post.yaml` field (falls back to label/publisher tags). Missing artist/title fails loudly. |
-| 7 | On-screen text | **ARTIST** / Track / `Album · Label · Year` / `#tags`, bottom-left over the gradient, 64 px from the left edge and 64 px above the bottom of IG's 4:5 feed crop (`text_anchor: feed`, measured to the glyph ink). `edge` / `safe` remain. |
+| 7 | On-screen text | **ARTIST** / Track / `Album · Label · Year` / `#tags`, bottom-left over the gradient, 64 px from the left edge and 64 px above the bottom of IG's **1:1 desktop-feed crop** (`text_anchor: square`, measured to the glyph ink) — inside every IG view. `feed` (4:5 mobile crop, cut the tags on desktop), `edge`, `safe` remain. |
 | 8 | Stack | Python 3 + Pillow (frames, text) + ffmpeg/ffprobe (audio cut, encode), run with `uv`. Light typing, tests for duration math, timestamp parsing, tag fallback only. |
 | 9 | Type | JetBrains Mono (Bold artist, Regular rest), white, secondary lines ~60 % opacity. Sizes 48 / 34 / 24 / 22 px (reduced ~30 % after first real post). Configurable in `template.yaml`. |
 | 10 | Motion | **`drift`** (slow zoom + sway that returns to start) is the default, chosen after comparing on a real post. `progress` and `none` remain available. |
@@ -26,11 +26,11 @@ that shows off the record. Uploading stays manual: the tool produces `reel.mp4` 
 
 Revised after the first real upload (audio glitch, drift glitch, text cropped in the feed):
 
-- Audio decoded at 48 kHz and cut with `atrim` by **sample index**: exactly 16 beats.
+- Audio decoded at 48 kHz and cut with `atrim` by **sample index**: exactly `bars` × 4 beats.
 - **Pre-roll 20 ms**: the loop starts just before the downbeat, so the seam sits in the quiet tail
   and the kick's attack is never at the file edge (IG's re-encode can trim/prime the start).
 - **Frame-grid fit**: standard **30 fps** (IG's native rate — no rate conversion on their side).
-  The 16 beats are resampled to the nearest whole number of frames (48 kHz / 30 = 1600 samples per
+  The cut is resampled to the nearest whole number of frames (48 kHz / 30 = 1600 samples per
   frame), a tape-style speed change of ≤ half a frame (~0.25 %, a few cents). Audio and video
   lengths are then identical, with no padding or chopped beats at the seam.
 - 3 ms fade in/out so the seam cannot click.
@@ -38,8 +38,9 @@ Revised after the first real upload (audio glitch, drift glitch, text cropped in
   so a stall in IG's player looks like a held frame, not a jump.
 - **Encode at CRF 12**: shrinks the keyframe "pop" (first frame is an I-frame, last is the end of
   a long P/B chain; their grain differs). CRF 18 → 12 cut it by a third; lower has poor returns.
-- **Text inside the 4:5 feed crop**: IG shows Reels as 4:5 in the feed (285 px cut top and
-  bottom), so `text_anchor: feed` puts the text 64 px inside that crop (`edge` / `safe` remain).
+- **Text inside the feed crops**: IG shows Reels as 4:5 in the mobile feed (285 px cut top and
+  bottom) and ~1:1 in the desktop feed (420 px cut). Second upload lost the meta + tags on desktop,
+  so `text_anchor: square` (default) keeps the text 64 px inside the 1:1 crop (`feed` / `edge` / `safe` remain).
 - IG's own player is not gapless; some hitch on replay is outside our control.
 
 ## Folder layout
@@ -50,7 +51,7 @@ posts/
   2026-11-25-surgeon-floorshow/
     photo.jpg
     post.yaml
-    loop.wav      (generated — the exact 16 beats posted)
+    loop.wav      (generated — the exact bars posted)
     loop.json     (generated — cache key + tags, lets re-renders work without the drive)
     frame.png     (generated — still preview)
     reel.mp4      (generated)
